@@ -901,11 +901,13 @@ function renderList(selectedDate) {
   area.innerHTML = "<div style='color:#aaa;padding:14px;'>読込中...</div>";
   if (unsubscribe) unsubscribe();
   unsubscribe = db.collection(RES_COLLECTION)
-    .orderBy("date").orderBy("time").orderBy("createdAt")
-    .onSnapshot((querySnap)=>{
-      const docs = querySnap.docs.map((d,i)=>({...d.data(), _id: d.id, index:i}));
-      const filtered = selectedDate ? docs.filter(r=>r.date===selectedDate) : [];
-      drawTable(filtered, selectedDate);
+    .where("date", "==", selectedDate)
+    .onSnapshot((querySnap) => {
+      const reservations = querySnap.docs.map(d => ({
+        ...d.data(),
+        _id: d.id
+      }));
+      drawTable(reservations, selectedDate);
     }, err => {
       console.error('onSnapshot error', err);
       area.innerHTML = "<div style='color:#a00;padding:14px;'>データの読み込みに失敗しました: "+(err.message||err)+"</div>";
