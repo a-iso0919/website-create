@@ -19,7 +19,7 @@
     </div>
 
     <p>ここでは臨時休業日を追加・削除できます。<br>
-    ※ 毎週日曜・第2・第4月曜はデフォルトで休業扱いになります（編集不要）。</p>
+    ※ 毎週日曜・第2・第4・第5月曜はデフォルトで休業扱いになります（編集不要）。</p>
 
     <label>
       休業日（個別追加）:
@@ -193,7 +193,7 @@
     }
   }
 
-  // isDefaultClosed (same logic as index): Sunday and 2nd/4th Monday
+  // isDefaultClosed (same logic as index): Sunday and 2nd/4th/5th Monday
   function isDefaultClosed(dateObj) {
     if (!dateObj || !(dateObj instanceof Date)) return false;
     const day = dateObj.getDay();
@@ -206,7 +206,7 @@
         const dt = new Date(year, month, d);
         if (dt.getDay() === 1) mondayCount++;
       }
-      if (mondayCount === 2 || mondayCount === 4) return true;
+      if (mondayCount === 2 || mondayCount === 4 || mondayCount === 5) return true;
     }
     return false;
   }
