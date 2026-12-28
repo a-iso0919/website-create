@@ -859,14 +859,16 @@ document.getElementById("resForm").onsubmit = async function(e) {
   if (totalPeople > totalCap) { alert("選択されたテーブルより予約人数が上回っています。テーブルを追加選択してください。"); return; }
 
   try {
-    let q = db.collection(RES_COLLECTION).where("date","==",date).where("time","==",time);
-    if (time === 'dinner' && dinnerTime) q = q.where('dinnerTime','==',dinnerTime);
-    const snapshot = await q.get();
+    // ディナーは時刻が違っても、同じ日の同じテーブルを重複予約できない
+    const snapshot = await db.collection(RES_COLLECTION)
+      .where("date", "==", date)
+      .where("time", "==", time)
+      .get();
     const overlap = snapshot.docs.some(doc => {
       const r = doc.data();
       return (r.tables||[]).some(t => tables.includes(t));
     });
-    if (overlap) { alert("選択したテーブルで既に予約があります"); return; }
+    if (overlap) { alert("選択したテーブルは、この日の時間帯ですでに予約されています"); return; }
   } catch (err) {
     console.error('Overlap check failed', err);
     alert('予約の重複チェックに失敗しました: ' + (err.message || err));
@@ -1048,9 +1050,14 @@ function drawTable(res, selectedDate) {
         if (!hasRes) tdNo.classList.add('available');
 
         if (timeKey === 'dinner') {
-          const dinnerReservations = hasRes
-            ? [...hasRes].sort((a, b) => (a.dinnerTime || '').localeCompare(b.dinnerTime || ''))
-            : [];
+          // 複数テーブルを使う予約は、最初のテーブルにだけ詳細と操作ボタンを表示する
+          const allDinnerReservations = hasRes ? [...hasRes] : [];
+          const dinnerReservations = allDinnerReservations
+            .filter(info => TABLES.find(table => (info.tables || []).includes(table)) === tNo)
+            .sort((a, b) => (a.dinnerTime || '').localeCompare(b.dinnerTime || ''));
+          const otherTableTimes = allDinnerReservations
+            .filter(info => !dinnerReservations.some(own => own._id === info._id))
+            .map(info => info.dinnerTime || '時刻未設定');
           const columns = [
             info => info.numAdult,
             info => info.numChild,
@@ -1097,6 +1104,12 @@ function drawTable(res, selectedDate) {
               }
               td.appendChild(entry);
             });
+            if (columnIndex === 2 && otherTableTimes.length) {
+              const occupied = document.createElement('div');
+              occupied.textContent = `${otherTableTimes.join('／')} 使用中`;
+              td.appendChild(occupied);
+              td.className = columnClasses[columnIndex];
+            }
             tr.appendChild(td);
           });
           dinnerReservations.forEach(info => {
@@ -1541,7 +1554,6 @@ function showEditForm(info, date, timeKey, tNo, selectedDate) {
       const conflict = conflictSnapshot.docs.some(doc => {
         if (doc.id === info._id) return false;
         const reservation = doc.data() || {};
-        if (editTime === 'dinner' && (reservation.dinnerTime || '') !== (editDinnerTime || '')) return false;
         return (reservation.tables || []).some(tableNo => tables.includes(tableNo));
       });
       if (conflict) {
