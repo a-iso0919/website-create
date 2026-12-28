@@ -1030,6 +1030,15 @@ function drawTable(res, selectedDate) {
       let totalAdults = 0;
       let totalChildren = 0;
       const countedDinnerIds = new Set();
+      const dinnerGroups = (grouped[date] && grouped[date].dinner) || {};
+      // 通常のディナーはランチ同様に行を結合する。既存の重複や飛び地のテーブルだけ個別表示する。
+      const dinnerNeedsSeparateRows = timeKey === 'dinner' && Object.values(dinnerGroups).some(infos =>
+        infos.length > 1 || infos.some(info => {
+          const positions = TABLES.map((table, index) => (info.tables || []).includes(table) ? index : -1)
+            .filter(index => index >= 0);
+          return positions.some((position, index) => index > 0 && position !== positions[index - 1] + 1);
+        })
+      );
 
       TABLES.forEach((tNo, tIndex) => {
         const tr = document.createElement("tr");
@@ -1049,15 +1058,12 @@ function drawTable(res, selectedDate) {
         const hasRes = grouped[date] && grouped[date][timeKey] && grouped[date][timeKey][tNo];
         if (!hasRes) tdNo.classList.add('available');
 
-        if (timeKey === 'dinner') {
+        if (timeKey === 'dinner' && dinnerNeedsSeparateRows) {
           // 複数テーブルを使う予約は、最初のテーブルにだけ詳細と操作ボタンを表示する
           const allDinnerReservations = hasRes ? [...hasRes] : [];
           const dinnerReservations = allDinnerReservations
             .filter(info => TABLES.find(table => (info.tables || []).includes(table)) === tNo)
             .sort((a, b) => (a.dinnerTime || '').localeCompare(b.dinnerTime || ''));
-          const otherTableTimes = allDinnerReservations
-            .filter(info => !dinnerReservations.some(own => own._id === info._id))
-            .map(info => info.dinnerTime || '時刻未設定');
           const columns = [
             info => info.numAdult,
             info => info.numChild,
@@ -1083,7 +1089,10 @@ function drawTable(res, selectedDate) {
           const columnClasses = ['num', 'childnum', 'time-cell', 'course-cell', 'reserved', 'phone', 'note-cell', 'action-cell', 'staff-cell'];
           columns.forEach((value, columnIndex) => {
             const td = document.createElement('td');
-            td.className = dinnerReservations.length ? columnClasses[columnIndex] : 'empty';
+            // 詳細を別テーブルに表示済みの行は、文字を重複させず予約済みの色だけ付ける
+            td.className = dinnerReservations.length
+              ? columnClasses[columnIndex]
+              : (allDinnerReservations.length ? 'reserved' : 'empty');
             dinnerReservations.forEach(info => {
               const entry = document.createElement('div');
               entry.style.padding = '4px 0';
@@ -1104,12 +1113,6 @@ function drawTable(res, selectedDate) {
               }
               td.appendChild(entry);
             });
-            if (columnIndex === 2 && otherTableTimes.length) {
-              const occupied = document.createElement('div');
-              occupied.textContent = `${otherTableTimes.join('／')} 使用中`;
-              td.appendChild(occupied);
-              td.className = columnClasses[columnIndex];
-            }
             tr.appendChild(td);
           });
           dinnerReservations.forEach(info => {
@@ -1123,7 +1126,7 @@ function drawTable(res, selectedDate) {
         }
 
         if (hasRes) {
-          const info = grouped[date][timeKey][tNo];
+          const info = timeKey === 'dinner' ? hasRes[0] : hasRes;
           const reservationTables = (info.tables || []).filter(x => TABLES.includes(x));
           const orderedResTables = TABLES.filter(t => reservationTables.includes(t));
           const isFirst = orderedResTables.length > 0 && orderedResTables[0] === tNo;
@@ -1275,8 +1278,10 @@ function drawTable(res, selectedDate) {
 
         const nextTable = TABLES[tIndex + 1];
         if (hasRes && nextTable) {
-          const nextInfo = grouped[date] && grouped[date][timeKey] && grouped[date][timeKey][nextTable];
-          if (nextInfo && nextInfo._id === grouped[date][timeKey][tNo]._id) {
+          const nextReservation = grouped[date] && grouped[date][timeKey] && grouped[date][timeKey][nextTable];
+          const nextInfo = timeKey === 'dinner' ? nextReservation && nextReservation[0] : nextReservation;
+          const currentInfo = timeKey === 'dinner' ? hasRes[0] : hasRes;
+          if (nextInfo && nextInfo._id === currentInfo._id) {
             tr.classList.add('no-divider');
           }
         }
