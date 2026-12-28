@@ -62,12 +62,12 @@
             コース選択:
             <select id="dinnerCourse">
               <option value="">（コースの種類を選択してください）</option>
-              <option value="洋3000">洋3000円</option>
               <option value="洋4000">洋4000円</option>
               <option value="洋5000">洋5000円</option>
-              <option value="和3000">和3000円</option>
+              <option value="洋6000">洋6000円</option>
               <option value="和4000">和4000円</option>
               <option value="和5000">和5000円</option>
+              <option value="和6000">和6000円</option>
             </select>
           </label>
 
@@ -100,17 +100,17 @@
       
         <div id="extrasSection" class="extras-section">
           <div class="extras-row">
-            <label class="extras-label">お子様プレート（パスタ） ¥650</label>
-            <div class="extras-control" data-type="count" data-key="childPasta">
-              <button type="button" class="qty-btn" data-action="decrease" data-target="childPasta">−</button>
-              <div class="count-display" id="childPastaDisplay">0</div>
-              <button type="button" class="qty-btn" data-action="increase" data-target="childPasta">＋</button>
-              <input type="hidden" id="childPastaValue" name="childPastaCount" value="0" />
+            <label class="extras-label">お子様プレート（唐揚げ） ¥700</label>
+            <div class="extras-control" data-type="count" data-key="childKaraage">
+              <button type="button" class="qty-btn" data-action="decrease" data-target="childKaraage">−</button>
+              <div class="count-display" id="childKaraageDisplay">0</div>
+              <button type="button" class="qty-btn" data-action="increase" data-target="childKaraage">＋</button>
+              <input type="hidden" id="childKaraageValue" name="childKaraageCount" value="0" />
             </div>
           </div>
       
           <div class="extras-row">
-            <label class="extras-label">お子様プレート（ハンバーグ） ¥650</label>
+            <label class="extras-label">お子様プレート（ハンバーグ） ¥700</label>
             <div class="extras-control" data-type="count" data-key="childHamburger">
               <button type="button" class="qty-btn" data-action="decrease" data-target="childHamburger">−</button>
               <div class="count-display" id="childHamburgerDisplay">0</div>
@@ -120,7 +120,7 @@
           </div>
       
           <div class="extras-row">
-            <label class="extras-label">誕生日プレート ¥1,300</label>
+            <label class="extras-label">誕生日プレート ¥1,100</label>
             <div class="extras-control" data-type="count" data-key="birthday">
               <button type="button" class="qty-btn" data-action="decrease" data-target="birthday">−</button>
               <div class="count-display" id="birthdayDisplay">0</div>
@@ -130,7 +130,7 @@
           </div>
       
           <div class="extras-row">
-            <label class="extras-label">舟盛り（¥10,000〜）</label>
+            <label class="extras-label">舟盛り（¥15,000〜）</label>
             <div class="extras-control" data-type="count" data-key="funamori">
               <button type="button" class="qty-btn" data-action="decrease" data-target="funamori">−</button>
               <div class="count-display" id="funamoriDisplay">0</div>
@@ -164,6 +164,7 @@
           <option value="河村">河村</option>
           <option value="田之脇">田之脇</option>
           <option value="永吉">永吉</option>
+          <option value="関野">関野</option>
         </select>
       </label>
 
@@ -200,6 +201,7 @@
           <option value="河村">河村</option>
           <option value="田之脇">田之脇</option>
           <option value="永吉">永吉</option>
+          <option value="関野">関野</option>
         </select>
       </label>
   
@@ -235,6 +237,13 @@ const firebaseConfig = {
 firebase.initializeApp(firebaseConfig);
 const db = firebase.firestore();
 const RES_COLLECTION = "shimizu_cafe_reservations";
+const KARAAGE_START_DATE = "2027-01-01";
+
+function karaageCountForReservation(reservation) {
+  const current = Number(reservation.childPlateKaraageCount || 0);
+  const formerPasta = Number(reservation.childPlatePastaCount || 0);
+  return current + ((reservation.date || '') >= KARAAGE_START_DATE ? formerPasta : 0);
+}
 
 /* ---------- App state ---------- */
 let closedDatesSet = new Set();
@@ -378,7 +387,7 @@ function isDefaultClosed(dateObj) {
       const dt = new Date(year, month, d);
       if (dt.getDay() === 1) mondayCount++;
     }
-    if (mondayCount === 2 || mondayCount === 4) return true;
+    if (mondayCount === 2 || mondayCount === 4 || mondayCount === 5) return true;
   }
   return false;
 }
@@ -393,7 +402,7 @@ function isDateClosed(input) {
   }
   if (!dateObj) return false;
 
-  // 1) 固定ルール：毎週日曜、かつ第2/第4月曜
+  // 1) 固定ルール：毎週日曜、かつ第2/第4/第5月曜
   if (isDefaultClosed(dateObj)) return true;
 
   // 2) Firestore 側の closed_dates と照合（closedDatesSet は既存のセット）
@@ -493,15 +502,17 @@ function populateDinnerTimeOptions(selectId = 'dinnerTime', selectedVal = '') {
   if (!sel) return;
   sel.innerHTML = '<option value="">（時刻を選択してください）</option>';
   const times = [];
-  for (let h = 17, m = 30; ; ) {
-    const hh = String(h).padStart(2,'0');
-    const mm = String(m).padStart(2,'0');
-    times.push(`${hh}:${mm}`);
-    m += 30;
-    if (m >= 60) { m -= 60; h += 1; }
-    if (h > 20 || (h === 20 && m > 30)) break;
+  for (let minutes = 17 * 60 + 30; minutes <= 19 * 60 + 30; minutes += 30) {
+    times.push(`${String(Math.floor(minutes / 60)).padStart(2,'0')}:${String(minutes % 60).padStart(2,'0')}`);
   }
-  if (!times.includes('20:30')) times.push('20:30');
+  // 旧時刻の予約を編集するときだけ、元の時刻を選択可能にする
+  if (selectedVal && !times.includes(selectedVal)) {
+    const legacyOption = document.createElement('option');
+    legacyOption.value = selectedVal;
+    legacyOption.textContent = `${selectedVal}（既存予約）`;
+    legacyOption.selected = true;
+    sel.appendChild(legacyOption);
+  }
   times.forEach(t => {
     const opt = document.createElement('option');
     opt.value = t;
@@ -623,16 +634,16 @@ function handleCount(action, key) {
 function updateExtrasPreview(){ const previewEl = document.getElementById('extrasPricePreview'); if (previewEl) previewEl.textContent = ''; }
 
 function getExtrasForSave() {
-  const pasta = Number(document.getElementById('childPastaValue').value) || 0;
+  const karaage = Number(document.getElementById('childKaraageValue').value) || 0;
   const hamb = Number(document.getElementById('childHamburgerValue').value) || 0;
   const bday = Number(document.getElementById('birthdayValue')?.value || 0);
   const funaCount = Number(document.getElementById('funamoriValue').value) || 0;
   return {
-    childPlatePastaCount: pasta,
+    childPlateKaraageCount: karaage,
     childPlateHamburgerCount: hamb,
     birthdayPlateCount: bday,
     funamoriCount: funaCount,
-    extrasUnitPrices: { childPlateUnit: 650, birthdayPlateUnit: 1300 }
+    extrasUnitPrices: { childPlateUnit: 700, birthdayPlateUnit: 1100 }
   };
 }
 
@@ -941,6 +952,7 @@ function drawTable(res, selectedDate) {
         dinnerTime: r.dinnerTime || null,
         drinkCount: r.drinkCount || 0,
         childPlatePastaCount: r.childPlatePastaCount || 0,
+        childPlateKaraageCount: r.childPlateKaraageCount || 0,
         childPlateHamburgerCount: r.childPlateHamburgerCount || 0,
         birthdayPlateCount: r.birthdayPlateCount || 0,
         funamoriCount: r.funamoriCount || 0,
@@ -1098,7 +1110,9 @@ function drawTable(res, selectedDate) {
             tdNote.className = "note-cell merged-cell";
             let noteStr = [];
             if (info.drinkCount && info.drinkCount > 0) noteStr.push(`飲み放題×${info.drinkCount}`);
-            if (info.childPlatePastaCount && info.childPlatePastaCount > 0) noteStr.push(`パスタ x${info.childPlatePastaCount}`);
+            if (date < KARAAGE_START_DATE && info.childPlatePastaCount > 0) noteStr.push(`パスタ x${info.childPlatePastaCount}`);
+            const karaageCount = karaageCountForReservation(info);
+            if (karaageCount > 0) noteStr.push(`唐揚げ x${karaageCount}`);
             if (info.childPlateHamburgerCount && info.childPlateHamburgerCount > 0) noteStr.push(`ハンバーグ x${info.childPlateHamburgerCount}`);
             if (info.birthdayPlateCount && info.birthdayPlateCount > 0) noteStr.push(`誕生日プレート x${info.birthdayPlateCount}`);
             if ((info.funamoriCount || 0) > 0) noteStr.push(`舟盛り x${info.funamoriCount}`);
@@ -1261,12 +1275,13 @@ function showEditForm(info, date, timeKey, tNo, selectedDate) {
     <label style="margin-top:10px;">コース:
       <select id="editCourse">
         <option value="">（コースの種類を選択してください）</option>
-        <option value="洋3000" ${courseValue==='洋3000' ? 'selected' : ''}>洋3000円</option>
+        ${['洋3000', '和3000'].includes(courseValue) ? `<option value="${courseValue}" selected>${courseValue}円（既存予約）</option>` : ''}
         <option value="洋4000" ${courseValue==='洋4000' ? 'selected' : ''}>洋4000円</option>
         <option value="洋5000" ${courseValue==='洋5000' ? 'selected' : ''}>洋5000円</option>
-        <option value="和3000" ${courseValue==='和3000' ? 'selected' : ''}>和3000円</option>
+        <option value="洋6000" ${courseValue==='洋6000' ? 'selected' : ''}>洋6000円</option>
         <option value="和4000" ${courseValue==='和4000' ? 'selected' : ''}>和4000円</option>
         <option value="和5000" ${courseValue==='和5000' ? 'selected' : ''}>和5000円</option>
+        <option value="和6000" ${courseValue==='和6000' ? 'selected' : ''}>和6000円</option>
       </select>
     </label>
     <label style="margin-top:8px;">飲み放題（¥2,500）:
@@ -1284,17 +1299,18 @@ function showEditForm(info, date, timeKey, tNo, selectedDate) {
     </label>
     <fieldset style="border-radius:6px;padding:8px;margin-top:10px;border:1px solid #ddd;">
       <legend style="font-weight:700">備考</legend>
+      ${info.date < KARAAGE_START_DATE && info.childPlatePastaCount ? `<div style="margin-bottom:8px;">既存のパスタ：${Number(info.childPlatePastaCount)}点（変更不可）</div>` : ''}
       <div style="display:flex;gap:12px;align-items:center;margin-bottom:8px;">
-        <label style="min-width:150px;">お子様プレート（パスタ） ¥650</label>
+        <label style="min-width:150px;">お子様プレート（唐揚げ） ¥700</label>
         <div style="display:flex;align-items:center;gap:8px;">
-          <button type="button" class="act-btn edit-qty-btn" data-action="decrease" data-target="editChildPasta">−</button>
-          <div id="editChildPastaDisplay" style="min-width:44px;text-align:center;font-weight:700">0</div>
-          <button type="button" class="act-btn edit-qty-btn" data-action="increase" data-target="editChildPasta">＋</button>
-          <input type="hidden" id="editChildPastaValue" />
+          <button type="button" class="act-btn edit-qty-btn" data-action="decrease" data-target="editChildKaraage">−</button>
+          <div id="editChildKaraageDisplay" style="min-width:44px;text-align:center;font-weight:700">0</div>
+          <button type="button" class="act-btn edit-qty-btn" data-action="increase" data-target="editChildKaraage">＋</button>
+          <input type="hidden" id="editChildKaraageValue" />
         </div>
       </div>
       <div style="display:flex;gap:12px;align-items:center;margin-bottom:8px;">
-        <label style="min-width:150px;">お子様プレート（ハンバーグ） ¥650</label>
+        <label style="min-width:150px;">お子様プレート（ハンバーグ） ¥700</label>
         <div style="display:flex;align-items:center;gap:8px;">
           <button type="button" class="act-btn edit-qty-btn" data-action="decrease" data-target="editChildHamburger">−</button>
           <div id="editChildHamburgerDisplay" style="min-width:44px;text-align:center;font-weight:700">0</div>
@@ -1303,7 +1319,7 @@ function showEditForm(info, date, timeKey, tNo, selectedDate) {
         </div>
       </div>
       <div style="display:flex;gap:12px;align-items:center;margin-bottom:8px;">
-        <label style="min-width:150px;">誕生日プレート ¥1,300</label>
+        <label style="min-width:150px;">誕生日プレート ¥1,100</label>
         <div style="display:flex;align-items:center;gap:8px;">
           <button type="button" class="act-btn edit-qty-btn" data-action="decrease" data-target="editBirthday">−</button>
           <div id="editBirthdayDisplay" style="min-width:44px;text-align:center;font-weight:700">0</div>
@@ -1312,7 +1328,7 @@ function showEditForm(info, date, timeKey, tNo, selectedDate) {
         </div>
       </div>
       <div style="display:flex;gap:12px;align-items:center;margin-bottom:8px;">
-        <label style="min-width:150px;">舟盛り（¥10,000〜）</label>
+        <label style="min-width:150px;">舟盛り（¥15,000〜）</label>
         <div style="display:flex;align-items:center;gap:8px;">
           <button type="button" class="act-btn edit-qty-btn" data-action="decrease" data-target="editFunamori">−</button>
           <div id="editFunamoriDisplay" style="min-width:44px;text-align:center;font-weight:700">0</div>
@@ -1366,8 +1382,9 @@ function showEditForm(info, date, timeKey, tNo, selectedDate) {
   });
   
   // init edit extra counts (populate from info)
-  if (document.getElementById('editChildPastaValue')) document.getElementById('editChildPastaValue').value = info.childPlatePastaCount || 0;
-  if (document.getElementById('editChildPastaDisplay')) document.getElementById('editChildPastaDisplay').textContent = String(info.childPlatePastaCount || 0);
+  const initialKaraageCount = karaageCountForReservation(info);
+  if (document.getElementById('editChildKaraageValue')) document.getElementById('editChildKaraageValue').value = initialKaraageCount;
+  if (document.getElementById('editChildKaraageDisplay')) document.getElementById('editChildKaraageDisplay').textContent = String(initialKaraageCount);
   if (document.getElementById('editChildHamburgerValue')) document.getElementById('editChildHamburgerValue').value = info.childPlateHamburgerCount || 0;
   if (document.getElementById('editChildHamburgerDisplay')) document.getElementById('editChildHamburgerDisplay').textContent = String(info.childPlateHamburgerCount || 0);
   if (document.getElementById('editBirthdayValue')) document.getElementById('editBirthdayValue').value = info.birthdayPlateCount || 0;
@@ -1421,7 +1438,12 @@ function showEditForm(info, date, timeKey, tNo, selectedDate) {
     const totalCap = tables.reduce((sum, t) => sum + (Number(TABLE_CAPACITY[t] || 0)), 0);
     if (totalPeople > totalCap) { alert("選択されたテーブルより予約人数が上回っています。テーブルを追加選択してください。"); return; }
   
-    const eChildPasta = Number(document.getElementById('editChildPastaValue')?.value || 0);
+    let eChildKaraage = Number(document.getElementById('editChildKaraageValue')?.value || 0);
+    const formerPastaCount = Number(info.childPlatePastaCount || 0);
+    // 旧予約を2027年以降へ移した場合は、元のパスタ数も唐揚げへ引き継ぐ
+    if (info.date < KARAAGE_START_DATE && editDate >= KARAAGE_START_DATE) {
+      eChildKaraage += formerPastaCount;
+    }
     const eChildHamb = Number(document.getElementById('editChildHamburgerValue')?.value || 0);
     const eBday = Number(document.getElementById('editBirthdayValue')?.value || 0);
     const eFunamori = Number(document.getElementById('editFunamoriValue')?.value || 0);
@@ -1450,7 +1472,9 @@ function showEditForm(info, date, timeKey, tNo, selectedDate) {
         tel: editTel || null,
         numAdult: editNumA,
         numChild: editNumC,
-        childPlatePastaCount: eChildPasta,
+        childPlateKaraageCount: eChildKaraage,
+        // 読み替えた旧数量を残すと、次回表示時に二重計上される
+        childPlatePastaCount: info.date >= KARAAGE_START_DATE || editDate >= KARAAGE_START_DATE ? 0 : formerPastaCount,
         childPlateHamburgerCount: eChildHamb,
         birthdayPlateCount: eBday,
         funamoriCount: eFunamori,
@@ -1488,8 +1512,8 @@ function showEditForm(info, date, timeKey, tNo, selectedDate) {
 /* ---------- populateExtrasFromDoc ---------- */
 function populateExtrasFromDoc(docData) {
   const d = docData || {};
-  if (document.getElementById('childPastaValue')) document.getElementById('childPastaValue').value = d.childPlatePastaCount || 0;
-  if (document.getElementById('childPastaDisplay')) document.getElementById('childPastaDisplay').textContent = String(d.childPlatePastaCount || 0);
+  if (document.getElementById('childKaraageValue')) document.getElementById('childKaraageValue').value = d.childPlateKaraageCount || 0;
+  if (document.getElementById('childKaraageDisplay')) document.getElementById('childKaraageDisplay').textContent = String(d.childPlateKaraageCount || 0);
   if (document.getElementById('childHamburgerValue')) document.getElementById('childHamburgerValue').value = d.childPlateHamburgerCount || 0;
   if (document.getElementById('childHamburgerDisplay')) document.getElementById('childHamburgerDisplay').textContent = String(d.childPlateHamburgerCount || 0);
   if (document.getElementById('birthdayValue')) document.getElementById('birthdayValue').value = d.birthdayPlateCount || 0;
