@@ -253,6 +253,7 @@ let closedDatesLoaded = false;
 let allowDinnerOnSelectedDate = false;
 let selectedTime = "";
 let unsubscribe = null;
+let editingReservationId = null;
 
 /* ---------- Persistent date error (toast) ---------- */
 // showDateError(message, ymd, { persistent: boolean })
@@ -897,6 +898,7 @@ document.getElementById("resForm").onsubmit = async function(e) {
 /* ---------- renderList & drawTable (preserved) ---------- */
 // (renderList/drawTable implementations unchanged)
 function renderList(selectedDate) {
+  editingReservationId = null;
   const area = document.getElementById("listArea");
   area.innerHTML = "";
 
@@ -914,6 +916,7 @@ function renderList(selectedDate) {
   unsubscribe = db.collection(RES_COLLECTION)
     .where("date", "==", selectedDate)
     .onSnapshot((querySnap) => {
+      if (editingReservationId) return; // 編集中に一覧を描き直して入力内容を消さない
       const reservations = querySnap.docs.map(d => ({
         ...d.data(),
         _id: d.id
@@ -934,13 +937,13 @@ function drawTable(res, selectedDate) {
   }
   res = Array.isArray(res) ? res : [];
 
-  // grouped: date -> time -> tableNo -> info
+  // grouped: date -> time -> tableNo -> info (dinner は複数の時刻を保持)
   const grouped = {};
   res.forEach((r, idx) => {
     (r.tables || []).forEach(tableNo => {
       if (!grouped[r.date]) grouped[r.date] = {};
       if (!grouped[r.date][r.time]) grouped[r.date][r.time] = {};
-      grouped[r.date][r.time][tableNo] = {
+      const info = {
         date: r.date,
         time: r.time,
         numAdult: r.numAdult,
@@ -962,6 +965,12 @@ function drawTable(res, selectedDate) {
         index: idx,
         tables: r.tables
       };
+      if (r.time === 'dinner') {
+        if (!grouped[r.date][r.time][tableNo]) grouped[r.date][r.time][tableNo] = [];
+        grouped[r.date][r.time][tableNo].push(info);
+      } else {
+        grouped[r.date][r.time][tableNo] = info;
+      }
     });
   });
 
@@ -1007,6 +1016,7 @@ function drawTable(res, selectedDate) {
       const totalCols = (timeKey === 'dinner') ? 11 : 9; // matches thead definitions
       let totalAdults = 0;
       let totalChildren = 0;
+      const countedDinnerIds = new Set();
 
       TABLES.forEach((tNo, tIndex) => {
         const tr = document.createElement("tr");
@@ -1025,6 +1035,68 @@ function drawTable(res, selectedDate) {
 
         const hasRes = grouped[date] && grouped[date][timeKey] && grouped[date][timeKey][tNo];
         if (!hasRes) tdNo.classList.add('available');
+
+        if (timeKey === 'dinner') {
+          const dinnerReservations = hasRes
+            ? [...hasRes].sort((a, b) => (a.dinnerTime || '').localeCompare(b.dinnerTime || ''))
+            : [];
+          const columns = [
+            info => info.numAdult,
+            info => info.numChild,
+            info => info.dinnerTime || '',
+            info => info.course || '',
+            info => info.name || '',
+            info => info.tel || '',
+            info => {
+              const notes = [];
+              if (info.drinkCount > 0) notes.push(`飲み放題×${info.drinkCount}`);
+              if (date < KARAAGE_START_DATE && info.childPlatePastaCount > 0) notes.push(`パスタ x${info.childPlatePastaCount}`);
+              const karaageCount = karaageCountForReservation(info);
+              if (karaageCount > 0) notes.push(`唐揚げ x${karaageCount}`);
+              if (info.childPlateHamburgerCount > 0) notes.push(`ハンバーグ x${info.childPlateHamburgerCount}`);
+              if (info.birthdayPlateCount > 0) notes.push(`誕生日プレート x${info.birthdayPlateCount}`);
+              if (info.funamoriCount > 0) notes.push(`舟盛り x${info.funamoriCount}`);
+              if (info.note && info.note.trim()) notes.push(info.note);
+              return notes.join('／');
+            },
+            null, // 操作列は予約ごとにボタンを作成する
+            info => info.staff || ''
+          ];
+          const columnClasses = ['num', 'childnum', 'time-cell', 'course-cell', 'reserved', 'phone', 'note-cell', 'action-cell', 'staff-cell'];
+          columns.forEach((value, columnIndex) => {
+            const td = document.createElement('td');
+            td.className = dinnerReservations.length ? columnClasses[columnIndex] : 'empty';
+            dinnerReservations.forEach(info => {
+              const entry = document.createElement('div');
+              entry.style.padding = '4px 0';
+              if (columnIndex === 7) {
+                const removeBtn = document.createElement('button');
+                removeBtn.className = 'act-btn';
+                removeBtn.textContent = '削除';
+                removeBtn.onclick = () => showDeleteModalForReservation(info);
+                const editBtn = document.createElement('button');
+                editBtn.className = 'act-btn';
+                editBtn.textContent = '変更';
+                editBtn.style.marginLeft = '8px';
+                editBtn.onclick = () => showEditForm(info, date, timeKey, tNo, selectedDate);
+                entry.appendChild(removeBtn);
+                entry.appendChild(editBtn);
+              } else {
+                entry.textContent = String(value(info));
+              }
+              td.appendChild(entry);
+            });
+            tr.appendChild(td);
+          });
+          dinnerReservations.forEach(info => {
+            if (countedDinnerIds.has(info._id)) return;
+            countedDinnerIds.add(info._id);
+            totalAdults += Number(info.numAdult || 0);
+            totalChildren += Number(info.numChild || 0);
+          });
+          tbody.appendChild(tr);
+          return;
+        }
 
         if (hasRes) {
           const info = grouped[date][timeKey][tNo];
@@ -1228,6 +1300,7 @@ function drawTable(res, selectedDate) {
 
 /* ---------- showEditForm (preserved) ---------- */
 function showEditForm(info, date, timeKey, tNo, selectedDate) {
+  editingReservationId = info._id;
   const area = document.getElementById("listArea");
   // full implementation preserved earlier in file (unchanged)
   area.innerHTML = "";
@@ -1481,6 +1554,7 @@ function showEditForm(info, date, timeKey, tNo, selectedDate) {
         note: editNote,
         course: editCourse || null,
         dinnerTime: editDinnerTime,
+        drinkCount: editExtra || 0,
         extraUnder15: editExtra || 0,
         tables: tables
       });
